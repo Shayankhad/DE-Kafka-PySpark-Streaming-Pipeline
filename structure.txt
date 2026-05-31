@@ -1,0 +1,872 @@
+4/
+├─ data
+│  ├─ historical_data.json
+│  └─ zomato.csv
+├─ jars
+│  ├─ bson-4.8.2.jar
+│  ├─ commons-pool2-2.11.1.jar
+│  ├─ kafka-clients-3.5.0.jar
+│  ├─ spark-sql-kafka-0-10_2.12-3.5.0.jar
+│  └─ spark-token-provider-kafka-0-10_2.12-3.5.0.jar
+├─ kafka
+│  └─ validator_consumer.py
+├─ sql
+│  ├─ Business_Analytics_Queries.sql
+│  ├─ create_tables.sql
+│  ├─ insert_data.sql
+│  └─ load_csv.sql
+├─ Ashpaz.py
+├─ CA2.pdf
+└─ spark.py
+
+============================================================
+FILE CONTENTS
+============================================================
+
+===== ./kafka/validator_consumer.py =====
+# validator_consumer.py
+import json
+import logging
+import os
+
+from confluent_kafka import Consumer, Producer
+
+BOOTSTRAP = os.getenv("KAFKA_BROKER", "localhost:9092")
+INPUT_TOPIC = "ashpaz.order"
+VALID_TOPIC = "ashpaz.valid"
+ERROR_TOPIC = "ashpaz.error_log"
+GROUP_ID = "ashpaz-validator-group"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+
+def validate_phone(order):
+    phone = str(order.get("phone_number", "")).strip()
+    if phone.startswith("+91") or phone.startswith("080"):
+        return None
+    return "INVALID_PHONE"
+
+
+def validate_order_mode(order):
+    if bool(order.get("request_online")) and bool(order.get("request_table")):
+        return "ORDER_MODE_CONFLICT"
+    return None
+
+
+def validate_price(order):
+    items = order.get("items", [])
+    calculated = 0.0
+
+    for item in items:
+        unit_price = float(item.get("unit_price", 0))
+        quantity = int(item.get("quantity", 0))
+        calculated += unit_price * quantity
+
+    expected = float(order.get("order_price", 0))
+
+    if round(calculated, 2) != round(expected, 2):
+        return "PRICE_MISMATCH"
+    return None
+
+
+def validate_order(order):
+    errors = []
+
+    for validator in (validate_phone, validate_order_mode, validate_price):
+        err = validator(order)
+        if err:
+            errors.append(err)
+
+    return errors
+
+
+def build_error_payload(order, errors):
+    error_type = errors[0] if len(errors) == 1 else "MULTI"
+    return {
+        "order_id": order.get("order_id"),
+        "error_type": error_type,
+        "error_reason": errors,
+        "original_order": order
+    }
+
+
+def main():
+    """
+    BOOTSTRAP = os.getenv("KAFKA_BROKER", "localhost:9092")
+    INPUT_TOPIC = "ashpaz.order"
+    VALID_TOPIC = "ashpaz.valid"
+    ERROR_TOPIC = "ashpaz.error_log"
+    GROUP_ID = "ashpaz-validator-group"
+    """
+    consumer = Consumer({
+        "bootstrap.servers": BOOTSTRAP,
+        "group.id": GROUP_ID,
+        "auto.offset.reset": "earliest",
+        "enable.auto.commit": False
+    })
+    
+    producer = Producer({
+        "bootstrap.servers": BOOTSTRAP
+    })
+
+    consumer.subscribe([INPUT_TOPIC])
+    logging.info("Consumer started. Waiting for messages...")
+
+    try:
+        while True:
+            msg = consumer.poll(1.0)
+
+            if msg is None:
+                continue
+
+            if msg.error():
+                logging.error("Kafka error: %s", msg.error())
+                continue
+
+            raw_value = msg.value().decode("utf-8")
+            order = json.loads(raw_value)
+
+            errors = validate_order(order)
+
+            if not errors:
+                producer.produce(
+                    VALID_TOPIC,
+                    value=json.dumps(order).encode("utf-8")
+                )
+                producer.flush()
+                consumer.commit(msg)
+                print(f"[VALID] order_id={order.get('order_id')}")
+            else:
+                error_payload = build_error_payload(order, errors)
+                producer.produce(
+                    ERROR_TOPIC,
+                    value=json.dumps(error_payload).encode("utf-8")
+                )
+                producer.flush()
+                consumer.commit(msg)
+                print(f"[ERROR] order_id={order.get('order_id')} -> {errors}")
+
+    except KeyboardInterrupt:
+        logging.info("Stopping consumer...")
+    finally:
+        consumer.close()
+
+
+if __name__ == "__main__":
+    main()
+
+===== ./sql/Business_Analytics_Queries.sql =====
+-- Q1: total restaurants and average approximate cost for Delivery
+SELECT
+    COUNT(DISTINCT n.restaurant_id) AS total_restaurants,
+    ROUND(AVG(n.approx_cost), 2) AS avg_approx_cost
+FROM namayandegi n
+JOIN Has_services hs
+    ON n.branch_id = hs.branch_id
+JOIN services s
+    ON hs.service_id = s.service_id
+WHERE s.type = 'Delivery';
+
+-- Q2: effect of online orders on pricing, broken down by city
+SELECT
+    n.city,
+    o.online_order,
+    ROUND(AVG(n.approx_cost), 2) AS avg_approx_cost,
+    SUM(COALESCE(n.votes, 0)) AS total_votes
+FROM namayandegi n
+JOIN Has_option ho
+    ON n.branch_id = ho.branch_id
+JOIN options o
+    ON ho.option_id = o.option_id
+GROUP BY n.city, o.online_order
+ORDER BY n.city ASC, o.online_order ASC;
+
+-- Q3: neighborhoods with avg rating > 4.2 and at least 50 restaurants
+SELECT
+    n.location AS neighborhood,
+    ROUND(AVG(n.rate), 2) AS avg_rating,
+    COUNT(DISTINCT n.restaurant_id) AS total_restaurants
+FROM namayandegi n
+WHERE n.location IS NOT NULL
+  AND TRIM(n.location) <> ''
+GROUP BY n.location
+HAVING AVG(n.rate) > 4.2
+   AND COUNT(DISTINCT n.restaurant_id) >= 50
+ORDER BY avg_rating DESC, total_restaurants DESC;
+
+-- Q4: pricing tiers by city
+SELECT
+    n.city,
+    CASE
+        WHEN n.approx_cost <= 500 THEN 'Budget'
+        WHEN n.approx_cost > 500 AND n.approx_cost < 1000 THEN 'Mid-Range'
+        WHEN n.approx_cost >= 1000 THEN 'Premium'
+        ELSE 'Unknown'
+    END AS tier,
+    COUNT(DISTINCT n.restaurant_id) AS restaurant_count,
+    ROUND(AVG(n.rate), 2) AS avg_rating
+FROM namayandegi n
+WHERE n.city IS NOT NULL
+  AND TRIM(n.city) <> ''
+  AND n.approx_cost IS NOT NULL
+GROUP BY
+    n.city,
+    CASE
+        WHEN n.approx_cost <= 500 THEN 'Budget'
+        WHEN n.approx_cost > 500 AND n.approx_cost < 1000 THEN 'Mid-Range'
+        WHEN n.approx_cost >= 1000 THEN 'Premium'
+        ELSE 'Unknown'
+    END
+ORDER BY
+    n.city ASC,
+    restaurant_count DESC;
+
+===== ./sql/create_tables.sql =====
+USE DS_CA2;
+
+DROP TABLE IF EXISTS Has_option;
+DROP TABLE IF EXISTS Has_services;
+DROP TABLE IF EXISTS menu;
+DROP TABLE IF EXISTS namayandegi;
+DROP TABLE IF EXISTS services;
+DROP TABLE IF EXISTS options;
+DROP TABLE IF EXISTS restaurant;
+DROP TABLE IF EXISTS zomato;
+
+-- Raw staging table
+CREATE TABLE zomato (
+    address             TEXT,
+    name                VARCHAR(255),
+    online_order        VARCHAR(10),
+    book_table          VARCHAR(10),
+    rate                VARCHAR(20),
+    votes               VARCHAR(20),
+    phone               TEXT,
+    location            VARCHAR(255),
+    rest_type           TEXT,
+    cuisines            TEXT,
+    approx_cost_for_two TEXT,
+    menu_item           TEXT,
+    listed_in_type      VARCHAR(255),
+    listed_in_city      VARCHAR(255)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Core entity
+CREATE TABLE restaurant (
+    restaurant_id INT AUTO_INCREMENT PRIMARY KEY,
+    name          VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Combination of service-related attributes
+CREATE TABLE options (
+    option_id    INT AUTO_INCREMENT PRIMARY KEY,
+    cuisines     VARCHAR(255) NOT NULL,
+    online_order VARCHAR(10)  NOT NULL,
+    book_table   VARCHAR(10)  NOT NULL,
+    rest_type    VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Listing type such as Buffet / Cafes / Delivery / ...
+CREATE TABLE services (
+    service_id INT AUTO_INCREMENT PRIMARY KEY,
+    type       VARCHAR(100) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Branch / outlet level table
+CREATE TABLE namayandegi (
+    branch_id     INT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id INT NOT NULL,
+    location      VARCHAR(255),
+    city          VARCHAR(255),
+    address       VARCHAR(512) NOT NULL,
+    phone         VARCHAR(255),
+    votes         INT,
+    rate          DECIMAL(3,1),
+    approx_cost   INT,
+    CONSTRAINT fk_namayandegi_restaurant
+        FOREIGN KEY (restaurant_id)
+        REFERENCES restaurant(restaurant_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Menu kept at restaurant level
+CREATE TABLE menu (
+    menu_id       INT AUTO_INCREMENT PRIMARY KEY,
+    restaurant_id INT NOT NULL,
+    foods         TEXT NOT NULL,
+    CONSTRAINT fk_menu_restaurant
+        FOREIGN KEY (restaurant_id)
+        REFERENCES restaurant(restaurant_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE Has_services (
+    branch_id   INT NOT NULL,
+    service_id  INT NOT NULL,
+    PRIMARY KEY (branch_id, service_id),
+    CONSTRAINT fk_has_services_branch
+        FOREIGN KEY (branch_id)
+        REFERENCES namayandegi(branch_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE,
+    CONSTRAINT fk_has_services_service
+        FOREIGN KEY (service_id)
+        REFERENCES services(service_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE Has_option (
+    branch_id  INT NOT NULL,
+    option_id  INT NOT NULL,
+    PRIMARY KEY (branch_id, option_id),
+    CONSTRAINT fk_has_option_branch
+        FOREIGN KEY (branch_id)
+        REFERENCES namayandegi(branch_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE,
+    CONSTRAINT fk_has_option_option
+        FOREIGN KEY (option_id)
+        REFERENCES options(option_id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+===== ./sql/insert_data.sql =====
+USE DS_CA2;
+
+SET FOREIGN_KEY_CHECKS = 0;
+TRUNCATE TABLE Has_option;
+TRUNCATE TABLE Has_services;
+TRUNCATE TABLE menu;
+TRUNCATE TABLE namayandegi;
+TRUNCATE TABLE services;
+TRUNCATE TABLE options;
+TRUNCATE TABLE restaurant;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- 1) restaurant
+INSERT INTO restaurant (name)
+SELECT DISTINCT TRIM(name)
+FROM zomato
+WHERE name IS NOT NULL
+  AND TRIM(name) <> '';
+
+-- 2) options
+INSERT INTO options (cuisines, online_order, book_table, rest_type)
+SELECT DISTINCT
+    COALESCE(NULLIF(TRIM(cuisines), ''), 'Unknown'),
+    COALESCE(NULLIF(TRIM(online_order), ''), 'Unknown'),
+    COALESCE(NULLIF(TRIM(book_table), ''), 'Unknown'),
+    COALESCE(NULLIF(TRIM(rest_type), ''), 'Unknown')
+FROM zomato
+WHERE name IS NOT NULL
+  AND TRIM(name) <> '';
+
+-- 3) services
+INSERT INTO services (type)
+SELECT DISTINCT
+    COALESCE(NULLIF(TRIM(listed_in_type), ''), 'Unknown')
+FROM zomato
+WHERE listed_in_type IS NOT NULL;
+
+-- 4) namayandegi (branch / outlet)
+INSERT INTO namayandegi (
+    restaurant_id,
+    location,
+    city,
+    address,
+    phone,
+    votes,
+    rate,
+    approx_cost
+)
+SELECT DISTINCT
+    r.restaurant_id,
+    NULLIF(TRIM(z.location), ''),
+    NULLIF(TRIM(z.listed_in_city), ''),
+    TRIM(z.address),
+    NULLIF(TRIM(z.phone), ''),
+    CASE
+        WHEN z.votes IS NULL OR TRIM(z.votes) = '' THEN NULL
+        ELSE CAST(REPLACE(TRIM(z.votes), ',', '') AS UNSIGNED)
+    END,
+    CASE
+        WHEN z.rate IS NULL OR TRIM(z.rate) IN ('', '-', 'NEW') THEN NULL
+        ELSE CAST(SUBSTRING_INDEX(TRIM(z.rate), '/', 1) AS DECIMAL(3,1))
+    END,
+    CASE
+        WHEN z.approx_cost_for_two IS NULL OR TRIM(z.approx_cost_for_two) = '' THEN NULL
+        ELSE CAST(REPLACE(TRIM(z.approx_cost_for_two), ',', '') AS UNSIGNED)
+    END
+FROM zomato z
+JOIN restaurant r
+  ON r.name = TRIM(z.name)
+WHERE z.name IS NOT NULL
+  AND TRIM(z.name) <> ''
+  AND z.address IS NOT NULL
+  AND TRIM(z.address) <> '';
+
+-- 5) menu
+-- The source column is list-like text, so we keep it as raw item text here.
+INSERT INTO menu (restaurant_id, foods)
+SELECT DISTINCT
+    r.restaurant_id,
+    TRIM(z.menu_item)
+FROM zomato z
+JOIN restaurant r
+  ON r.name = TRIM(z.name)
+WHERE z.menu_item IS NOT NULL
+  AND TRIM(z.menu_item) <> ''
+  AND TRIM(z.menu_item) <> '[]';
+
+-- 6) Has_option
+INSERT INTO Has_option (branch_id, option_id)
+SELECT DISTINCT
+    n.branch_id,
+    o.option_id
+FROM zomato z
+JOIN restaurant r
+  ON r.name = TRIM(z.name)
+JOIN namayandegi n
+  ON n.restaurant_id = r.restaurant_id
+ AND n.address = TRIM(z.address)
+JOIN options o
+  ON o.cuisines = COALESCE(NULLIF(TRIM(z.cuisines), ''), 'Unknown')
+ AND o.online_order = COALESCE(NULLIF(TRIM(z.online_order), ''), 'Unknown')
+ AND o.book_table = COALESCE(NULLIF(TRIM(z.book_table), ''), 'Unknown')
+ AND o.rest_type = COALESCE(NULLIF(TRIM(z.rest_type), ''), 'Unknown')
+WHERE z.name IS NOT NULL
+  AND TRIM(z.name) <> ''
+  AND z.address IS NOT NULL
+  AND TRIM(z.address) <> '';
+
+-- 7) Has_services
+INSERT INTO Has_services (branch_id, service_id)
+SELECT DISTINCT
+    n.branch_id,
+    s.service_id
+FROM zomato z
+JOIN restaurant r
+  ON r.name = TRIM(z.name)
+JOIN namayandegi n
+  ON n.restaurant_id = r.restaurant_id
+ AND n.address = TRIM(z.address)
+JOIN services s
+  ON s.type = COALESCE(NULLIF(TRIM(z.listed_in_type), ''), 'Unknown')
+WHERE z.name IS NOT NULL
+  AND TRIM(z.name) <> ''
+  AND z.address IS NOT NULL
+  AND TRIM(z.address) <> '';
+
+===== ./sql/load_csv.sql =====
+USE DS_CA2;
+
+SET GLOBAL local_infile = 1;
+
+TRUNCATE TABLE zomato;
+
+LOAD DATA LOCAL INFILE 'zomato.csv'
+INTO TABLE zomato
+FIELDS TERMINATED BY ','
+OPTIONALLY ENCLOSED BY '"'
+LINES TERMINATED BY '\r\n'
+IGNORE 1 ROWS
+(address, name, online_order, book_table, rate, votes, phone, location, rest_type, cuisines, approx_cost_for_two, menu_item, listed_in_type, listed_in_city);
+
+SELECT COUNT(*) AS total_loaded_rows
+FROM zomato;
+
+===== ./Ashpaz.py =====
+#!/usr/bin/env python3
+"""
+Ashpaz Producer
+- Loads restaurants from CSV
+- Generates realistic orders with controlled randomness
+- Injects small % of errors
+- Simulates user spam (some users order much more frequently)
+- Produces to Kafka topic: ashpaz.order
+"""
+
+import os
+import csv
+import ast
+import json
+import time
+import uuid
+import random
+import logging
+import datetime
+import re
+from collections import namedtuple
+from confluent_kafka import Producer
+
+# Logging configuration
+# ------------------------------
+log_level = os.getenv("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(
+    level=log_level, format="%(asctime)s - %(levelname)s - %(message)s")
+
+# Config (env vars)
+# ------------------------------
+KAFKA_BROKER = os.getenv("KAFKA_BROKER", "localhost:9092")
+TOPIC = os.getenv("KAFKA_TOPIC", "ashpaz.order")
+CSV_PATH = os.getenv("RESTAURANT_CSV", "./data/zomato.csv")
+
+EVENT_RATE = float(os.getenv("EVENT_RATE", 800))
+PEAK_MULTIPLIER = float(os.getenv("PEAK_MULTIPLIER", 3.0))
+ERROR_RATE = float(os.getenv("ERROR_RATE", 0.01))
+INVALID_PHONE_RATE = float(os.getenv("INVALID_PHONE_RATE", 0.01))
+PRICE_ERROR_RATE = float(os.getenv("PRICE_ERROR_RATE", 0.03))
+TIME_ACCELERATION = float(os.getenv("TIME_ACCELERATION", 5))
+MENU_VIOLATION_RATE = float(os.getenv("MENU_VIOLATION_RATE", 0.07))
+
+SPAM_USER_COUNT = int(os.getenv("SPAM_USER_COUNT", 0))
+NORMAL_USER_COUNT = int(os.getenv("NORMAL_USER_COUNT", 500))
+SPAM_RATE_MULTIPLIER = float(os.getenv("SPAM_RATE_MULTIPLIER", 8))
+
+LOCATION_ANOMALY_RATE = float(os.getenv("LOCATION_ANOMALY_RATE", 0.007))
+
+class UserPool:
+    def __init__(self, normal_count, spam_count, spam_multiplier, cities):
+        self.normal_count = normal_count
+        self.all_users = [f"user_{i:06d}" for i in range(
+            normal_count + spam_count)]
+        self.weights = [1.0] * normal_count + [spam_multiplier] * spam_count
+
+        # Assign a home city to each user at creation time
+        self.user_cities = {user: random.choice(
+            cities) for user in self.all_users}
+
+    def get_random_user(self):
+        chosen = random.choices(self.all_users, weights=self.weights, k=1)[0]
+        # MODIFIED: Returns the user_id AND their assigned home_city
+        return chosen, self.user_cities[chosen]
+
+
+Restaurant = namedtuple("Restaurant", [
+    "restaurant_id", "name", "online_order", "book_table",
+    "rate", "votes", "phone_numbers", "city", "cuisines",
+    "approx_cost", "menu_items", "menu_catalog"
+])
+
+def parse_rate(rate_str: str) -> float:
+    try:
+        if not rate_str or "NEW" in rate_str or "-" in rate_str:
+            return 3.5
+        return float(rate_str.split("/")[0].strip())
+    except Exception:
+        return 3.5
+
+
+def parse_votes(votes_str: str) -> int:
+    try:
+        return int(votes_str)
+    except Exception:
+        return 50
+
+
+def parse_approx_cost(cost_str: str) -> int:
+    try:
+        return int(cost_str.replace(",", "").strip())
+    except Exception:
+        return 600
+
+
+def parse_menu(menu_str: str):
+    try:
+        menu = ast.literal_eval(menu_str)
+        if not isinstance(menu, list):
+            return []
+        return menu
+    except Exception:
+        return []
+
+
+def extract_phones(phone_str: str):
+    if not phone_str:
+        return []
+    parts = re.split(r"[\n,]+", phone_str)
+    phones = [p.strip() for p in parts if p.strip()]
+    return phones
+
+
+def normalize_phone(phone: str) -> str:
+    return re.sub(r"\s+", "", phone)
+
+
+def generate_valid_phone():
+    if random.random() < 0.5:
+        return "+91" + str(random.randint(6000000000, 9999999999))
+    return "080" + str(random.randint(20000000, 99999999))
+
+
+def generate_invalid_phone():
+    options = [
+        "091" + str(random.randint(10000000, 99999999)),
+        "07" + str(random.randint(10000000, 99999999)),
+        "12345",
+        "++91" + str(random.randint(100000000, 999999999)),
+    ]
+    return random.choice(options)
+
+
+def demand_factor(event_time: datetime.datetime) -> float:
+    hour = event_time.hour
+    if 8 <= hour < 11:
+        return 0.6
+    if 12 <= hour < 15:
+        return 1.0 * PEAK_MULTIPLIER
+    if 19 <= hour < 22:
+        return 1.2 * PEAK_MULTIPLIER
+    if 23 <= hour or hour < 6:
+        return 0.3
+    return 1.0
+
+
+def build_menu_catalog(menu_items, cuisines, approx_cost):
+    catalog = {}
+    if not cuisines:
+        cuisines = ["Misc"]
+    for item in menu_items:
+        low = max(50, int(approx_cost * 0.15))
+        high = max(low + 10, int(approx_cost * 0.4))
+        catalog[item] = {
+            "unit_price": round(random.uniform(low, high), 2),
+            "category": random.choice(cuisines)
+        }
+    return catalog
+
+
+def load_restaurants(csv_path: str):
+    restaurants = []
+    with open(csv_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        rid = 1
+        for row in reader:
+            name = row.get("name", "").strip()
+            if not name:
+                continue
+
+            online_order = row.get(
+                "online_order", "No").strip().lower() == "yes"
+            book_table = row.get("book_table", "No").strip().lower() == "yes"
+            rate = parse_rate(row.get("rate", ""))
+            votes = parse_votes(row.get("votes", "0"))
+            phones = extract_phones(row.get("phone", ""))
+
+            city = row.get("listed_in(city)", "").strip()
+
+            cuisines = [c.strip() for c in row.get(
+                "cuisines", "").split(",") if c.strip()]
+            approx_cost = parse_approx_cost(
+                row.get("approx_cost(for two people)", "600"))
+            menu_items = parse_menu(row.get("menu_item", ""))
+
+            if len(menu_items) >= 5:
+                menu_items = menu_items[:5]
+            else:
+                while len(menu_items) < 5:
+                    menu_items.append(f"Chef Special {len(menu_items)+1}")
+
+            catalog = build_menu_catalog(menu_items, cuisines, approx_cost)
+
+            restaurants.append(Restaurant(
+                restaurant_id=rid,
+                name=name,
+                online_order=online_order,
+                book_table=book_table,
+                rate=rate,
+                votes=votes,
+                phone_numbers=phones,
+                city=city,
+                cuisines=cuisines,
+                approx_cost=approx_cost,
+                menu_items=menu_items,
+                menu_catalog=catalog
+            ))
+            rid += 1
+    return restaurants
+
+
+def weighted_choice(restaurants):
+    weights = [max(1.0, r.rate) * max(1, r.votes) for r in restaurants]
+    return random.choices(restaurants, weights=weights, k=1)[0]
+
+
+def basket_size_for_time(event_time, request_table):
+    hour = event_time.hour
+    if 12 <= hour < 15:
+        size = random.randint(1, 2)
+    elif 19 <= hour < 22:
+        size = random.randint(2, 4)
+    else:
+        size = random.randint(1, 2)
+
+    if request_table:
+        size += 1
+    return min(size, 5)
+
+
+def is_bread_or_drink(item_name: str):
+    keywords = ["bread", "roti", "naan", "paratha", "kulcha",
+                "drink", "lassi", "tea", "coffee", "juice", "soda"]
+    n = item_name.lower()
+    return any(k in n for k in keywords)
+
+
+def generate_order(restaurant: Restaurant, event_time: datetime.datetime, user_id: str):
+    order_id = str(uuid.uuid4())
+
+    if restaurant.phone_numbers:
+        base_phone = normalize_phone(random.choice(restaurant.phone_numbers))
+    else:
+        base_phone = generate_valid_phone()
+
+    if random.random() < INVALID_PHONE_RATE:
+        phone = generate_invalid_phone()
+    else:
+        phone = base_phone
+        if not (phone.startswith("+91") or phone.startswith("080")):
+            phone = generate_valid_phone()
+
+    request_online = random.random() > 0.3
+    request_table = random.random() > 0.8
+    if request_table and request_online:
+        tie_breaker = random.random() > 0.7
+        request_table = tie_breaker
+        request_online = not tie_breaker
+
+    if random.random() < ERROR_RATE:
+        request_online = True
+        request_table = True
+
+    size = basket_size_for_time(event_time, request_table)
+    menu = restaurant.menu_items
+    items = random.sample(menu, k=size)
+
+    if random.random() < MENU_VIOLATION_RATE:
+        items[0] = "Unlisted Mystery Dish"
+
+    order_items = []
+    total_price = 0.0
+    for item in items:
+        if item in restaurant.menu_catalog:
+            meta = restaurant.menu_catalog[item]
+            unit_price = meta["unit_price"]
+            category = meta["category"]
+        else:
+            unit_price = round(random.uniform(100, 500), 2)
+            category = "Unknown"
+
+        quantity = 1
+        if is_bread_or_drink(item):
+            quantity = random.randint(2, 4)
+
+        order_items.append({
+            "food_item": item,
+            "category": category,
+            "unit_price": unit_price,
+            "quantity": quantity
+        })
+        total_price += unit_price * quantity
+
+    if random.random() < PRICE_ERROR_RATE:
+        mode = random.choice(["wrong", "negative", "huge"])
+        if mode == "wrong":
+            total_price = round(total_price * random.uniform(0.5, 1.5), 2)
+        elif mode == "negative":
+            total_price = -abs(total_price)
+        elif mode == "huge":
+            total_price = total_price * 50
+
+    order = {
+        "order_id": order_id,
+        "user_id": user_id,
+        "restaurant_id": restaurant.restaurant_id,
+        "restaurant_name": restaurant.name,
+        "restaurant_city": restaurant.city,
+        "cuisines": restaurant.cuisines,
+        "phone_number": phone,
+        "request_online": bool(request_online),
+        "request_table": bool(request_table),
+        "order_time": event_time.replace(tzinfo=datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "items": order_items,
+        "order_price": round(total_price, 2)
+    }
+    return order
+
+
+def delivery_report(err, msg):
+    if err is not None:
+        logging.error(f"Delivery failed: {err}")
+    else:
+        logging.debug(f"Delivered to {msg.topic()} [{msg.partition()}]")
+
+
+def main():
+    restaurants = load_restaurants(CSV_PATH)
+    if not restaurants:
+        raise RuntimeError("No restaurants loaded. Check CSV_PATH.")
+
+    logging.info(f"Loaded {len(restaurants)} restaurants.")
+
+    unique_cities = list(set(r.city for r in restaurants if r.city))
+    if not unique_cities:
+        unique_cities = ["Unknown City"]
+
+    restaurants_by_city = {}
+    for r in restaurants:
+        restaurants_by_city.setdefault(r.city, []).append(r)
+
+    user_pool = UserPool(NORMAL_USER_COUNT, SPAM_USER_COUNT,
+                         SPAM_RATE_MULTIPLIER, unique_cities)
+
+    producer = Producer({"bootstrap.servers": KAFKA_BROKER})
+
+    simulated_time = datetime.datetime.utcnow().replace(
+        minute=0, second=0, microsecond=0)
+
+    logging.info("Starting order generation...")
+
+    while True:
+        factor = demand_factor(simulated_time)
+        lambda_per_sec = (EVENT_RATE * factor * TIME_ACCELERATION) / 60.0
+        wait = random.expovariate(
+            lambda_per_sec) if lambda_per_sec > 0 else 1.0
+
+        time.sleep(wait)
+        simulated_time += datetime.timedelta(minutes=wait * TIME_ACCELERATION)
+
+        user_id, home_city = user_pool.get_random_user()
+
+        if random.random() < LOCATION_ANOMALY_RATE and len(unique_cities) > 1:
+            other_cities = [c for c in unique_cities if c != home_city]
+            target_city = random.choice(other_cities)
+        else:
+            target_city = home_city
+
+        available_restaurants = restaurants_by_city.get(
+            target_city, restaurants)
+        restaurant = weighted_choice(available_restaurants)
+
+        order = generate_order(restaurant, simulated_time, user_id)
+        producer.produce(
+            TOPIC,
+            key=order["order_id"],
+            value=json.dumps(order),
+            callback=delivery_report
+        )
+        producer.poll(0)
+
+
+if __name__ == "__main__":
+    main()
+
+
+===== ./spark.py =====

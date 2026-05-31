@@ -68,13 +68,20 @@ def build_error_payload(order, errors):
 
 
 def main():
+    """
+    BOOTSTRAP = os.getenv("KAFKA_BROKER", "localhost:9092")
+    INPUT_TOPIC = "ashpaz.order"
+    VALID_TOPIC = "ashpaz.valid"
+    ERROR_TOPIC = "ashpaz.error_log"
+    GROUP_ID = "ashpaz-validator-group"
+    """
     consumer = Consumer({
         "bootstrap.servers": BOOTSTRAP,
         "group.id": GROUP_ID,
         "auto.offset.reset": "earliest",
         "enable.auto.commit": False
     })
-
+    
     producer = Producer({
         "bootstrap.servers": BOOTSTRAP
     })
