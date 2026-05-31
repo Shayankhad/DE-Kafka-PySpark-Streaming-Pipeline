@@ -1,4 +1,5 @@
 -- Q1: total restaurants and average approximate cost for Delivery
+USE DS_CA2;
 SELECT
     COUNT(DISTINCT n.restaurant_id) AS total_restaurants,
     ROUND(AVG(n.approx_cost), 2) AS avg_approx_cost

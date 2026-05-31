@@ -4,7 +4,7 @@ SET GLOBAL local_infile = 1;
 
 TRUNCATE TABLE zomato;
 
-LOAD DATA LOCAL INFILE 'zomato.csv'
+LOAD DATA LOCAL INFILE './data/zomato.csv'
 INTO TABLE zomato
 FIELDS TERMINATED BY ','
 OPTIONALLY ENCLOSED BY '"'

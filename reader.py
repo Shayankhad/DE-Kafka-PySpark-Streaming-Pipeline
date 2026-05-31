@@ -27,7 +27,8 @@ def generate_tree(path, prefix=""):
 def collect_code_files(path, code_extensions=None):
     """Recursively collect paths of files with given extensions."""
     if code_extensions is None:
-        code_extensions = {".py", ".sql"}
+        # code_extensions = {".py", ".sql"}
+        code_extensions = {".sql"}
     
     files = []
     for item in sorted(path.iterdir(), key=lambda x: (x.is_file(), x.name)):
