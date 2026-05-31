@@ -8,7 +8,7 @@ LOAD DATA LOCAL INFILE 'zomato.csv'
 INTO TABLE zomato
 FIELDS TERMINATED BY ','
 OPTIONALLY ENCLOSED BY '"'
-LINES TERMINATED BY '\r\n'
+LINES TERMINATED BY '\n'
 IGNORE 1 ROWS
 (address, name, online_order, book_table, rate, votes, phone, location, rest_type, cuisines, approx_cost_for_two, menu_item, listed_in_type, listed_in_city);
 
