@@ -31,19 +31,13 @@ from pyspark.sql.types import (
     ArrayType
 )
 
-# ==================================================
-# 1) Spark Session
-# ==================================================
 spark = SparkSession.builder \
     .appName("AshpazStreamingFraudDetector") \
     .config("spark.sql.session.timeZone", "UTC") \
     .getOrCreate()
 
-spark.sparkContext.setLogLevel("WARN")
+spark.sparkContext.setLogLevel("ERROR")
 
-# ==================================================
-# 2) Kafka / Checkpoint Config
-# ==================================================
 KAFKA_BOOTSTRAP = "localhost:9092"
 INPUT_TOPIC = "ashpaz.valid"
 FRAUD_TOPIC = "ashpaz.fraud_alerts"
@@ -52,21 +46,17 @@ CHECKPOINT_FRAUD = "./checkpoints/fraud_alerts"
 CHECKPOINT_CITY = "./checkpoints/analytics_city"
 CHECKPOINT_FOOD = "./checkpoints/analytics_food"
 
-# Thresholds
 VELOCITY_WINDOW = "60 minutes"
 VELOCITY_THRESHOLD = 5
 
 GEO_WINDOW = "30 minutes"
-GEO_THRESHOLD = 1   # alert when city_count > 1
+GEO_THRESHOLD = 1
 
 HIGH_VALUE_WINDOW = "30 minutes"
 HIGH_VALUE_THRESHOLD = 1000.0
 
 WATERMARK_DELAY = "10 minutes"
 
-# ==================================================
-# 3) Schema
-# ==================================================
 item_schema = StructType([
     StructField("food_item", StringType(), True),
     StructField("category", StringType(), True),
@@ -84,14 +74,11 @@ order_schema = StructType([
     StructField("phone_number", StringType(), True),
     StructField("request_online", BooleanType(), True),
     StructField("request_table", BooleanType(), True),
-    StructField("order_time", StringType(), True),   # اول string می‌گیریم، بعد robust parse می‌کنیم
+    StructField("order_time", StringType(), True),
     StructField("items", ArrayType(item_schema), True),
     StructField("order_price", DoubleType(), True)
 ])
 
-# ==================================================
-# 4) Read from Kafka
-# ==================================================
 raw_kafka_df = spark.readStream \
     .format("kafka") \
     .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP) \
@@ -105,9 +92,6 @@ raw_values = raw_kafka_df.selectExpr(
     "timestamp AS kafka_timestamp"
 )
 
-# ==================================================
-# 5) Parse JSON
-# ==================================================
 parsed_df = raw_values.select(
     col("kafka_key"),
     col("raw_value"),
@@ -133,10 +117,6 @@ orders_raw = parsed_df.select(
     col("data.order_price").alias("order_price")
 )
 
-# ==================================================
-# 6) Robust timestamp parsing
-#    Handles examples like: 2026-06-01T10:38:51.667873Z
-# ==================================================
 orders_with_ts = orders_raw.withColumn(
     "order_time",
     coalesce(
@@ -147,9 +127,6 @@ orders_with_ts = orders_raw.withColumn(
     )
 )
 
-# ==================================================
-# 7) Sanity checks on already-valid stream
-# ==================================================
 orders_clean = orders_with_ts.filter(
     col("order_id").isNotNull() &
     col("user_id").isNotNull() &
@@ -161,15 +138,8 @@ orders_clean = orders_with_ts.filter(
     (size(col("items")) > 0)
 )
 
-# ==================================================
-# 8) Watermark
-# ==================================================
 orders_wm = orders_clean.withWatermark("order_time", WATERMARK_DELAY)
 
-# ==================================================
-# 9) Fraud Rule #1: Velocity Check
-#    More than 5 orders by same user in 60 minutes
-# ==================================================
 velocity_fraud = orders_wm.groupBy(
     window(col("order_time"), VELOCITY_WINDOW),
     col("user_id")
@@ -188,10 +158,6 @@ velocity_fraud = orders_wm.groupBy(
     col("window.end").alias("window_end")
 )
 
-# ==================================================
-# 10) Fraud Rule #2: Geographical Impossibility
-#     More than 1 city for same user in 30 minutes
-# ==================================================
 geo_fraud = orders_wm.groupBy(
     window(col("order_time"), GEO_WINDOW),
     col("user_id")
@@ -209,10 +175,6 @@ geo_fraud = orders_wm.groupBy(
     col("window.end").alias("window_end")
 )
 
-# ==================================================
-# 11) Fraud Rule #3: High Value Burst
-#     Sum(order_price) > 1000 in 30 minutes
-# ==================================================
 high_value_fraud = orders_wm.groupBy(
     window(col("order_time"), HIGH_VALUE_WINDOW),
     col("user_id")
@@ -231,14 +193,8 @@ high_value_fraud = orders_wm.groupBy(
     col("window.end").alias("window_end")
 )
 
-# ==================================================
-# 12) Union alerts
-# ==================================================
 fraud_alerts_base = velocity_fraud.unionByName(geo_fraud).unionByName(high_value_fraud)
 
-# ==================================================
-# 13) Deterministic alert_id for deduplication / traceability
-# ==================================================
 fraud_alerts = fraud_alerts_base.withColumn(
     "alert_id",
     sha2(
@@ -256,28 +212,10 @@ fraud_alerts = fraud_alerts_base.withColumn(
     "detected_at",
     current_timestamp()
 ).dropDuplicates(["alert_id"])
-# ==================================================
-# 14) Sinks for fraud alerts (Kafka + Console)
-# ==================================================
 
-# A) Kafka Sink
 fraud_to_kafka = fraud_alerts.selectExpr(
     "CAST(alert_id AS STRING) AS key",
-    """
-    to_json(
-        struct(
-            alert_id,
-            user_id,
-            fraud_type,
-            reason,
-            metric_value,
-            total_spent,
-            window_start,
-            window_end,
-            detected_at
-        )
-    ) AS value
-    """
+
 )
 
 query_fraud_kafka = fraud_to_kafka.writeStream \
@@ -288,8 +226,6 @@ query_fraud_kafka = fraud_to_kafka.writeStream \
     .outputMode("append") \
     .start()
 
-# B) Console Sink (Added for debugging/monitoring in terminal)
-# توجه: از یک checkpointLocation متفاوت استفاده می‌کنیم
 query_fraud_console = fraud_alerts.writeStream \
     .format("console") \
     .outputMode("append") \
@@ -298,9 +234,6 @@ query_fraud_console = fraud_alerts.writeStream \
     .option("checkpointLocation", "./checkpoints/fraud_alerts_console") \
     .start()
 
-# ==================================================
-# 15) Optional analytics #1: city-level live aggregates
-# ==================================================
 analytics_by_city = orders_wm.groupBy("restaurant_city").agg(
     count("*").alias("total_orders"),
     _sum("order_price").alias("total_revenue"),
@@ -314,9 +247,6 @@ query_city_analytics = analytics_by_city.writeStream \
     .option("checkpointLocation", CHECKPOINT_CITY) \
     .start()
 
-# ==================================================
-# 16) Optional analytics #2: most ordered food items
-# ==================================================
 exploded_items = orders_wm.select(
     "order_id",
     "user_id",
@@ -339,7 +269,4 @@ query_food_analytics = analytics_by_food.writeStream \
     .option("checkpointLocation", CHECKPOINT_FOOD) \
     .start()
 
-# ==================================================
-# 17) Await termination
-# ==================================================
 spark.streams.awaitAnyTermination()
