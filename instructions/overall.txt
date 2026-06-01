@@ -1,0 +1,33 @@
+in the first terminal:
+cd ~/kafka_server
+
+bin/kafka-server-start.sh config/kraft/server.properties
+
+
+in the second terminal:
+cd ~/kafka_server
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.order --partitions 1 --replication-factor 1
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.valid --partitions 1 --replication-factor 1
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.error_log --partitions 1 --replication-factor 1
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.fraud_alerts --partitions 1 --replication-factor 1
+
+
+in the third terminal:
+cd ~/ml/4
+python ./kafka/validator_consumer.py
+
+in the fourth terminal:
+cd ~/ml/4
+python Ashpaz.py
+
+in the fifth terminal:
+cd ~/ml/4/spark_kafka/
+spark-submit \
+  --master local[*] \
+  --jars jars/bson-4.8.2.jar,jars/commons-pool2-2.11.1.jar,jars/kafka-clients-3.5.0.jar,jars/spark-sql-kafka-0-10_2.12-3.5.0.jar,jars/spark-token-provider-kafka-0-10_2.12-3.5.0.jar \
+  streaming_processor.py
+
+
+in the sixth terminal:
+cd ~/kafka_server
+bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic ashpaz.fraud_alerts --from-beginning
