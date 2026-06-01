@@ -1,4 +1,5 @@
 from pyspark.sql import SparkSession
+from pyspark.sql.functions import approx_count_distinct
 from pyspark.sql.functions import (
     col,
     from_json,
@@ -195,7 +196,7 @@ geo_fraud = orders_wm.groupBy(
     window(col("order_time"), GEO_WINDOW),
     col("user_id")
 ).agg(
-    countDistinct("restaurant_city").alias("city_count")
+    approx_count_distinct("restaurant_city").alias("city_count")
 ).filter(
     col("city_count") > GEO_THRESHOLD
 ).select(
