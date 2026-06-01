@@ -1,4 +1,4 @@
-cd ~/kafka_2.13-3.7.0
+cd ~/kafka_server
 
 bin/kafka-server-start.sh config/kraft/server.properties
 
@@ -12,6 +12,10 @@ if there was no topics make them:
 bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.order --partitions 1 --replication-factor 1
 bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.valid --partitions 1 --replication-factor 1
 bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.error_log --partitions 1 --replication-factor 1
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic ashpaz.fraud_alerts --partitions 1 --replication-factor 1
+
+to see all topics:
+bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 
 first run:
 python ./kafka/validator_consumer.py
@@ -22,6 +26,9 @@ python Ashpaz.py
 for seeing valid topic in another terminal:
 cd ~/kafka_2.13-3.7.0
 bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic ashpaz.valid --from-beginning
+bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic ashpaz.fraud_alerts --from-beginning
+bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic ashpaz.valid --from-beginning
+
 
 
 for seeing error topic in another terminal:

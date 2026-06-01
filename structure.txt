@@ -1,12 +1,6 @@
 4/
 ├─ data
 │  └─ zomato.csv
-├─ jars
-│  ├─ bson-4.8.2.jar
-│  ├─ commons-pool2-2.11.1.jar
-│  ├─ kafka-clients-3.5.0.jar
-│  ├─ spark-sql-kafka-0-10_2.12-3.5.0.jar
-│  └─ spark-token-provider-kafka-0-10_2.12-3.5.0.jar
 ├─ kafka
 │  └─ validator_consumer.py
 ├─ spark
@@ -51,8 +45,25 @@
 │  │     ├─ .part-00000-4c07b8a2-97be-4406-bc3f-812a2286ca3c-c000.snappy.parquet.crc
 │  │     ├─ _SUCCESS
 │  │     └─ part-00000-4c07b8a2-97be-4406-bc3f-812a2286ca3c-c000.snappy.parquet
+│  ├─ reports
+│  │  ├─ 1_top_items.png
+│  │  ├─ 2_top_restaurants.png
+│  │  ├─ 3_channels.png
+│  │  ├─ 4_hourly_patterns.png
+│  │  ├─ 5_peak_hours.png
+│  │  ├─ 6_offpeak_hours.png
+│  │  ├─ 7_revenue_by_city.png
+│  │  └─ 8_fav_food_per_city.png
 │  ├─ batch_job.py
+│  ├─ generate_report.py
 │  └─ historical_data.json
+├─ spark_kafka
+│  └─ jars
+│     ├─ bson-4.8.2.jar
+│     ├─ commons-pool2-2.11.1.jar
+│     ├─ kafka-clients-3.5.0.jar
+│     ├─ spark-sql-kafka-0-10_2.12-3.5.0.jar
+│     └─ spark-token-provider-kafka-0-10_2.12-3.5.0.jar
 ├─ sql
 │  ├─ Business_Analytics_Queries.sql
 │  ├─ create_tables.sql
@@ -61,7 +72,7 @@
 ├─ Ashpaz.py
 ├─ CA2.pdf
 ├─ kafka_checklist.txt
-└─ run_all.sh
+└─ run_sql.sh
 
 ============================================================
 FILE CONTENTS
