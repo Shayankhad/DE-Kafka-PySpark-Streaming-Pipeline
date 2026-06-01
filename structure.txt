@@ -1,6 +1,5 @@
 4/
 ├─ data
-│  ├─ historical_data.json
 │  └─ zomato.csv
 ├─ jars
 │  ├─ bson-4.8.2.jar
@@ -10,6 +9,50 @@
 │  └─ spark-token-provider-kafka-0-10_2.12-3.5.0.jar
 ├─ kafka
 │  └─ validator_consumer.py
+├─ spark
+│  ├─ parquets
+│  │  ├─ 1_top_items
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-ef319af8-7119-495e-83c0-907df3437199-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-ef319af8-7119-495e-83c0-907df3437199-c000.snappy.parquet
+│  │  ├─ 2_top_restaurants
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-5b42c034-bfd3-4037-9efb-5991e11aa947-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-5b42c034-bfd3-4037-9efb-5991e11aa947-c000.snappy.parquet
+│  │  ├─ 3_channels
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-289914df-3fa5-4084-87fd-64ea50a101db-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-289914df-3fa5-4084-87fd-64ea50a101db-c000.snappy.parquet
+│  │  ├─ 4_hourly_patterns
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-30cdf258-2104-4c11-9d88-0dda7c2da7a4-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-30cdf258-2104-4c11-9d88-0dda7c2da7a4-c000.snappy.parquet
+│  │  ├─ 5_peak_hours
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-a8f85917-c511-4d93-bd17-647a7491c94f-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-a8f85917-c511-4d93-bd17-647a7491c94f-c000.snappy.parquet
+│  │  ├─ 6_offpeak_hours
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-81e04a1c-ec2b-42d6-908c-56426f4cd10d-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-81e04a1c-ec2b-42d6-908c-56426f4cd10d-c000.snappy.parquet
+│  │  ├─ 7_revenue_by_city
+│  │  │  ├─ ._SUCCESS.crc
+│  │  │  ├─ .part-00000-f1d76fcc-bd7c-447b-ac56-16404abb80ee-c000.snappy.parquet.crc
+│  │  │  ├─ _SUCCESS
+│  │  │  └─ part-00000-f1d76fcc-bd7c-447b-ac56-16404abb80ee-c000.snappy.parquet
+│  │  └─ 8_fav_food_per_city
+│  │     ├─ ._SUCCESS.crc
+│  │     ├─ .part-00000-4c07b8a2-97be-4406-bc3f-812a2286ca3c-c000.snappy.parquet.crc
+│  │     ├─ _SUCCESS
+│  │     └─ part-00000-4c07b8a2-97be-4406-bc3f-812a2286ca3c-c000.snappy.parquet
+│  ├─ batch_job.py
+│  └─ historical_data.json
 ├─ sql
 │  ├─ Business_Analytics_Queries.sql
 │  ├─ create_tables.sql
@@ -17,8 +60,8 @@
 │  └─ load_csv.sql
 ├─ Ashpaz.py
 ├─ CA2.pdf
-├─ run_all.sh
-└─ spark.py
+├─ kafka_checklist.txt
+└─ run_all.sh
 
 ============================================================
 FILE CONTENTS
