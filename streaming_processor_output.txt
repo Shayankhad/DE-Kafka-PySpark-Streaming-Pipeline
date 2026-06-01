@@ -1,0 +1,30 @@
+
+main code:
+-------------------------------------------
+Batch: 3
+-------------------------------------------
++-------------------+-------------+------------------+
+|food_item          |times_ordered|estimated_revenue |
++-------------------+-------------+------------------+
+|Veg Ball Manchurian|1            |205.92            |
+|Custard            |7            |1118.5900000000001|
+|Cheese Roll        |9            |1976.6599999999999|
+|Cheese Burst Pizza |2            |802.1800000000001 |
+|Hyderabadi Biryani |102          |18684.529999999995|
+|German Chocolate   |2            |280.51            |
+|Calzone            |2            |195.17000000000002|
+|Shami Kebab        |6            |1346.58           |
+|Pulpy Grape Juice  |10           |9839.32           |
+|Kheer              |31           |9412.33           |
+|Cheese Fatayer     |1            |114.32            |
+|Fried Rice         |17           |3704.3399999999997|
+|Croissants         |14           |2476.84           |
+|Chicken Beda       |4            |277.16999999999996|
+|Cheesy Fries       |20           |2622.53           |
+|Pool Table         |2            |825.64            |
+|Jumbo Vanjiram     |6            |1092.06           |
+|Spicy Crabmeat Soup|2            |441.40999999999997|
+|Vegetable Biryani  |84           |15903.370000000004|
+|Bbq Chicken        |11           |2927.03           |
++-------------------+-------------+------------------+
+only showing top 20 rows

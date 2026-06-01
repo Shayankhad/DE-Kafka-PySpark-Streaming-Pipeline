@@ -256,10 +256,11 @@ fraud_alerts = fraud_alerts_base.withColumn(
     "detected_at",
     current_timestamp()
 ).dropDuplicates(["alert_id"])
+# ==================================================
+# 14) Sinks for fraud alerts (Kafka + Console)
+# ==================================================
 
-# ==================================================
-# 14) Kafka sink for fraud alerts
-# ==================================================
+# A) Kafka Sink
 fraud_to_kafka = fraud_alerts.selectExpr(
     "CAST(alert_id AS STRING) AS key",
     """
@@ -279,12 +280,22 @@ fraud_to_kafka = fraud_alerts.selectExpr(
     """
 )
 
-query_fraud = fraud_to_kafka.writeStream \
+query_fraud_kafka = fraud_to_kafka.writeStream \
     .format("kafka") \
     .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP) \
     .option("topic", FRAUD_TOPIC) \
     .option("checkpointLocation", CHECKPOINT_FRAUD) \
     .outputMode("append") \
+    .start()
+
+# B) Console Sink (Added for debugging/monitoring in terminal)
+# توجه: از یک checkpointLocation متفاوت استفاده می‌کنیم
+query_fraud_console = fraud_alerts.writeStream \
+    .format("console") \
+    .outputMode("append") \
+    .option("truncate", "false") \
+    .option("numRows", 20) \
+    .option("checkpointLocation", "./checkpoints/fraud_alerts_console") \
     .start()
 
 # ==================================================
