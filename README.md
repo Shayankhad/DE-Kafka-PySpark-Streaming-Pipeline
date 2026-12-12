@@ -10,27 +10,28 @@ An end-to-end **Lambda-style Data Engineering pipeline** for a simulated food-de
 
 ## Architecture Overview
 
-```mermaid
-flowchart TD
-    subgraph RT["Real-Time Streaming Layer"]
-        direction TB
-        A["data/zomato.csv"] --> B["ashpaz_producer.py"]
-        B --> C["Kafka: ashpaz.order"]
-        C --> D["validator_consumer.py (Stateless)"]
-        D -->|Invalid| E["Kafka: ashpaz.error_log"]
-        D -->|Valid| F["Kafka: ashpaz.valid"]
-        F --> G["streaming_processor.py (PySpark)"]
-        G -->|"Fraud Windows (10m Watermark)"| H["Kafka: ashpaz.fraud_alerts"]
-        G -->|"Live City & Item Metrics"| I["Console Sinks"]
-    end
+**1. Real-Time Streaming & Fraud Detection Layer**
 
-    subgraph BATCH["Historical Batch Layer"]
-        direction LR
-        J["data/historical_data.json (38,411 orders)"] --> K["batch_job.py (PySpark)"]
-        K --> L["parquets/ (8 Snappy Tables)"]
-        L --> M["generate_report.py"]
-        M --> N["PNG Visual Reports"]
-    end
+```mermaid
+flowchart LR
+    A["data/zomato.csv"] --> B["ashpaz_producer.py"]
+    B --> C["Kafka: ashpaz.order"]
+    C --> D["validator_consumer.py"]
+    D -->|Invalid| E["Kafka: ashpaz.error_log"]
+    D -->|Valid| F["Kafka: ashpaz.valid"]
+    F --> G["streaming_processor.py"]
+    G -->|"Fraud (10m Watermark)"| H["Kafka: ashpaz.fraud_alerts"]
+    G -->|"Live Metrics"| I["Console Sinks"]
+```
+
+**2. Historical Batch Analytics Layer**
+
+```mermaid
+flowchart LR
+    J["data/historical_data.json (38,411 orders)"] --> K["batch_job.py (PySpark)"]
+    K --> L["parquets/ (8 Snappy Tables)"]
+    L --> M["generate_report.py"]
+    M --> N["PNG Visual Reports"]
 ```
 
 ---
