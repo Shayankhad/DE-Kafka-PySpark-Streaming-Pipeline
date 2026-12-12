@@ -63,7 +63,7 @@ def generate_report():
         plt.tight_layout()
         plt.savefig(f"./reports/{folder}.png", dpi=300)
         plt.close()
-        print(f"✅ Generated & Sanitized: {folder}.png")
+        print(f"Generated & Sanitized: {folder}.png")
 
 if __name__ == "__main__":
     generate_report()
