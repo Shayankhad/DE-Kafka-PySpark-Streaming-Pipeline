@@ -1,3 +1,23 @@
-spark_kafka/checkpoints/
-structure.txt
+# Python
+__pycache__/
+*.py[cod]
 venv/
+.venv/
+.vscode/
+.idea/
+
+# Datasets, JARs, Spark outputs & checkpoints
+data/
+jars/
+parquets/
+checkpoints/
+outputs/
+*.csv
+*.json
+*.parquet
+*.crc
+*.jar
+
+# Scratch
+structure.txt
+.DS_Store
